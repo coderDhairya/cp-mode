@@ -195,3 +195,41 @@ background-size:16px 2px,2px 16px,16px 2px,2px 16px,16px 2px,2px 16px,16px 2px,2
 @keyframes hs{to{transform:rotate(360deg)}}
 .drag{position:fixed;top:0;left:0;right:0;height:26px;-webkit-app-region:drag;z-index:60}
 body{padding-top:14px}
+
+
+/* ===== MOTION (ratings + dashboard) ===== */
+@keyframes cpUp{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:none}}
+@keyframes cpFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
+@keyframes cpGlow{0%,100%{text-shadow:0 0 8px currentColor}50%{text-shadow:0 0 30px currentColor,0 0 3px currentColor}}
+@keyframes cpSweep{from{transform:translateX(-130%)}to{transform:translateX(330%)}}
+@keyframes cpGrow{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes cpDot{0%{box-shadow:0 0 0 0 var(--cyan)}70%,100%{box-shadow:0 0 0 10px transparent}}
+@keyframes cpBar{from{transform:translateX(-100%)}to{transform:translateX(300%)}}
+
+.enter{animation:cpUp .7s cubic-bezier(.2,.7,.2,1) backwards}
+.grow{transform-origin:left center;animation:cpGrow 1.2s cubic-bezier(.2,.7,.2,1) backwards}
+
+.rcard{position:relative;overflow:hidden}
+.rcard::after{content:"";position:absolute;top:0;bottom:0;left:0;width:30%;pointer-events:none;
+  background:linear-gradient(100deg,transparent,rgba(255,255,255,.08),transparent);transform:translateX(-130%);animation:cpSweep 7s ease-in-out infinite}
+.rrow{display:flex;flex-wrap:wrap;gap:28px;margin-top:14px}
+.rtile{flex:1 1 200px;display:block;text-decoration:none;color:inherit;transition:transform .25s ease,filter .25s ease}
+.rtile:hover{transform:scale(1.04);filter:brightness(1.15)}
+.rfloat.fx{animation:cpFloat 5.5s ease-in-out infinite}
+.rname{font-size:13px;letter-spacing:.14em;text-transform:uppercase}
+.rnum{font-size:46px;line-height:1.15;margin-top:6px;font-variant-numeric:tabular-nums}
+.rnum.fx{animation:cpGlow 3.2s ease-in-out infinite}
+.rbar{height:4px;margin-top:10px;border-radius:3px;background:var(--track);overflow:hidden;position:relative}
+.rbar i{display:block;height:100%;border-radius:3px;background:currentColor;position:relative;overflow:hidden}
+.rbar i::after{content:"";position:absolute;inset:0;width:40%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.6),transparent);animation:cpBar 2.4s linear infinite}
+.rsub{margin-top:8px}
+
+.dot:not(.warn){animation:cpDot 2s ease-out infinite}
+.split{position:relative}
+.split::after{content:"";position:absolute;top:0;bottom:0;left:0;width:25%;pointer-events:none;background:linear-gradient(90deg,transparent,rgba(255,255,255,.28),transparent);animation:cpBar 3.2s linear infinite}
+.card{transition:transform .25s ease,box-shadow .25s ease}
+.card:hover{transform:translateY(-3px)}
+
+@media (prefers-reduced-motion: reduce){
+  .enter,.grow,.fx,.rcard::after,.rbar i::after,.split::after,.dot{animation:none!important}
+}

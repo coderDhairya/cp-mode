@@ -375,8 +375,80 @@
     );
   }
 
+  // Ratings of all three platforms in one row (data comes from the server in S.s.ratings)
+  function ratingsCard() {
+    var s = S.s;
+    var n = 0;
+    function tile(key, name, cls, handle, r, url, extra) {
+      if (!handle) return '';
+      var has = r && r.rating != null;
+      var pct = has && r.max ? Math.min(100, Math.round((r.rating / r.max) * 100)) : 0;
+      var off = (n++) * 900;
+      return (
+        '<a class="rtile" href="' + esc(url) + '" target="_blank" rel="noopener">' +
+        '<div class="rfloat fx" data-off="' + off + '">' +
+        '<div class="mono rname ' + cls + '">' + name + '</div>' +
+        '<div class="mono rnum fx ' + cls + '"' + (has ? ' data-count="' + r.rating + '" data-key="' + key + '"' : '') + ' data-off="' + off + '">' + (has ? r.rating : '-') + '</div>' +
+        '<div class="rbar ' + cls + '"><i style="width:' + pct + '%"></i></div>' +
+        '<div class="muted rsub">' + (has ? 'max ' + (r.max != null ? r.max : '-') : (r ? 'unrated' : 'press Sync now')) + (extra || '') + '</div>' +
+        '</div></a>'
+      );
+    }
+    var cf = tile('cf', 'Codeforces', 'c-cf', s.handles.cf, s.ratings.cf, 'https://codeforces.com/profile/' + encodeURIComponent(s.handles.cf || ''));
+    var ac = tile('ac', 'AtCoder', 'c-ac', s.handles.ac, s.ratings.ac, 'https://atcoder.jp/users/' + encodeURIComponent(s.handles.ac || ''),
+      s.ratings.ac && s.ratings.ac.contests ? ' · ' + s.ratings.ac.contests + ' contests' : '');
+    var cc = tile('cc', 'CodeChef', 'c-cc', s.handles.cc, s.ratings.cc, 'https://www.codechef.com/users/' + encodeURIComponent(s.handles.cc || ''),
+      s.ratings.cc && s.ratings.cc.stars ? ' · ' + s.ratings.cc.stars + '★' : '');
+    if (!cf && !ac && !cc) return '';
+    return '<section class="card rcard"><div class="label">Ratings</div><div class="rrow">' + cf + ac + cc + '</div></section>';
+  }
+
+  // Motion: keeps looping animations in step across redraws, counts numbers up, fades cards in once per page.
+  function fx() {
+    var reduce = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    S.counted = S.counted || {};
+    S.entered = S.entered || {};
+    var now = Date.now();
+    var loops = document.querySelectorAll('#app .fx');
+    for (var i = 0; i < loops.length; i++) {
+      var d = parseFloat(getComputedStyle(loops[i]).animationDuration) * 1000;
+      if (d > 0) loops[i].style.animationDelay = '-' + ((now + (+loops[i].getAttribute('data-off') || 0)) % d) + 'ms';
+    }
+    var nums = document.querySelectorAll('#app [data-count]');
+    S.cstart = S.cstart || {};
+    for (var j = 0; j < nums.length; j++) {
+      (function (el) {
+        var key = el.getAttribute('data-key');
+        var target = +el.getAttribute('data-count');
+        if (S.counted[key] !== target) { S.counted[key] = target; S.cstart[key] = reduce ? 0 : performance.now(); }
+        var t0 = S.cstart[key] || 0;
+        if (reduce || performance.now() - t0 >= 1300) { el.textContent = target; return; }
+        (function step(t) {
+          if (!document.body.contains(el)) return; // a redraw replaced it; the new element resumes from the same start time
+          var p = Math.max(0, Math.min(1, (t - t0) / 1300));
+          el.textContent = Math.round(target * (1 - Math.pow(1 - p, 3)));
+          if (p < 1) requestAnimationFrame(step);
+        })(performance.now());
+      })(nums[j]);
+    }
+    var pg = currentPage();
+    if (!S.entered[pg] && !reduce) {
+      S.entered[pg] = 1;
+      var cards = document.querySelectorAll('#app .card');
+      for (var c = 0; c < cards.length; c++) {
+        cards[c].classList.add('enter');
+        cards[c].style.animationDelay = c * 110 + 'ms';
+      }
+      var bars = document.querySelectorAll('#app .split > div, #app .rbar i');
+      for (var k = 0; k < bars.length; k++) {
+        bars[k].classList.add('grow');
+        bars[k].style.animationDelay = 250 + k * 120 + 'ms';
+      }
+    }
+  }
+
   function pageDashboard() {
-    return statusBar() + banners() + '<div class="dash2">' + totalCard() + cfCategories() + '</div>';
+    return statusBar() + banners() + ratingsCard() + '<div class="dash2">' + totalCard() + cfCategories() + '</div>';
   }
 
   // ======================= PAGE 2: PRACTICE =======================
@@ -726,6 +798,7 @@
     var html = page === 'practice' ? pagePractice() : page === 'review' ? pageReview() : page === 'contests' ? pageContests() : pageDashboard();
     app.innerHTML = html;
     tick();
+    fx();
   }
 
   // ---------- once-per-second updates (no full redraw) ----------
