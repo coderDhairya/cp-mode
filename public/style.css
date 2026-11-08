@@ -233,3 +233,8 @@ body{padding-top:14px}
 @media (prefers-reduced-motion: reduce){
   .enter,.grow,.fx,.rcard::after,.rbar i::after,.split::after,.dot{animation:none!important}
 }
+
+/* ===== LeetCode colour ===== */
+:root{--lime:#9be564}
+.c-lc{color:var(--lime)}
+.plat.lc{border-color:var(--lime);color:var(--lime)}

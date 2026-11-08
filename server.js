@@ -11,6 +11,7 @@ const logic = require('./lib/logic');
 const cf = require('./lib/codeforces');
 const ac = require('./lib/atcoder');
 const cc = require('./lib/codechef');
+const lc = require('./lib/leetcode');
 const { sleep } = require('./lib/http');
 
 if (typeof fetch !== 'function') {
@@ -22,7 +23,7 @@ const config = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), '
 // Handles and API keys are entered in the app's setup form and saved on your own computer
 // (settings.json in the data folder), never in the project, so they are safe to leave out of GitHub.
 const SETTINGS_FILE = path.join(store.DATA_DIR, 'settings.json');
-const SETTING_KEYS = ['codeforces', 'atcoder', 'codechef', 'geminiKey', 'geminiModel'];
+const SETTING_KEYS = ['codeforces', 'atcoder', 'codechef', 'leetcode', 'geminiKey', 'geminiModel'];
 function loadSettings() {
   try {
     const s = JSON.parse(fs.readFileSync(SETTINGS_FILE, 'utf8'));
@@ -34,10 +35,7 @@ function loadSettings() {
   }
 }
 Object.assign(config, loadSettings());
-const GEMINI_DEFAULT = 'gemini-3.8-flash';
-// Gemini 3.x models "think" before answering and thinking counts toward the output limit, so keep it low for short replies.
-const gcfg = (model, max) => { const g = { maxOutputTokens: max }; if (/^gemini-3/.test(model)) g.thinkingConfig = { thinkingLevel: 'low' }; return g; };
-if (config.geminiModel === 'gemini-2.5-flash') delete config.geminiModel; // Google closed this model to new users
+const GEMINI_DEFAULT = 'gemini-2.5-flash';
 const PORT = parseInt(process.env.PORT || config.port || 3000, 10);
 const PUBLIC = path.join(__dirname, 'public');
 const PROBLEMSET_FILE = path.join(store.DATA_DIR, 'problemset.json');
@@ -47,6 +45,7 @@ const contestCache = {
   cf: { at: 0, list: [], error: null },
   ac: { at: 0, list: [], error: null },
   cc: { at: 0, list: [], error: null },
+  lc: { at: 0, list: [], error: null },
 };
 
 async function refreshContests(force) {
@@ -55,6 +54,7 @@ async function refreshContests(force) {
     ['cf', cf.contests],
     ['ac', ac.contests],
     ['cc', cc.contests],
+    ['lc', lc.contests],
   ].map(async ([k, fn]) => {
     const c = contestCache[k];
     if (!force && now - c.at < 15 * 60000) return;
@@ -73,12 +73,12 @@ async function refreshContests(force) {
 async function getContests(force) {
   await refreshContests(force);
   const now = Date.now();
-  const all = [].concat(contestCache.cf.list, contestCache.ac.list, contestCache.cc.list).filter((c) => c.end > now);
+  const all = [].concat(contestCache.cf.list, contestCache.ac.list, contestCache.cc.list, contestCache.lc.list).filter((c) => c.end > now);
   all.sort((a, b) => a.start - b.start);
   return {
     now,
     contests: all.slice(0, 15),
-    errors: { cf: contestCache.cf.error, ac: contestCache.ac.error, cc: contestCache.cc.error },
+    errors: { cf: contestCache.cf.error, ac: contestCache.ac.error, cc: contestCache.cc.error, lc: contestCache.lc.error },
   };
 }
 
@@ -130,6 +130,12 @@ async function runSync() {
   } catch (e) {
     report.cc = { error: e.message };
   }
+  try {
+    if (config.leetcode) report.lc = await lc.profile(config.leetcode, work);
+    else { work.lc = null; report.lc = { skipped: true }; }
+  } catch (e) {
+    report.lc = { error: e.message };
+  }
 
   const fresh = store.load();
   for (const k of Object.keys(fresh.problems)) if (isSynced(k)) delete fresh.problems[k];
@@ -139,6 +145,7 @@ async function runSync() {
   fresh.cfMaxSubId = work.cfMaxSubId;
   fresh.ratings = work.ratings;
   fresh.cc = work.cc;
+  fresh.lc = work.lc;
   fresh.lastSync = Date.now();
   fresh.syncReport = report;
   store.save(fresh);
@@ -277,14 +284,14 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'GET' && p === '/api/setup') {
       return sendJson(res, 200, {
-        configured: !!config.codeforces, codeforces: config.codeforces || '', atcoder: config.atcoder || '', codechef: config.codechef || '',
+        configured: !!config.codeforces, codeforces: config.codeforces || '', atcoder: config.atcoder || '', codechef: config.codechef || '', leetcode: config.leetcode || '',
         hasGemini: !!(config.geminiKey || process.env.GEMINI_API_KEY), geminiModel: config.geminiModel || GEMINI_DEFAULT,
       });
     }
     if (req.method === 'POST' && p === '/api/setup') {
       const b = await readBody(req);
       const next = {};
-      for (const k of ['codeforces', 'atcoder', 'codechef']) {
+      for (const k of ['codeforces', 'atcoder', 'codechef', 'leetcode']) {
         if (typeof b[k] !== 'string') continue;
         const v = b[k].trim();
         if (!/^[A-Za-z0-9_.\-]{0,40}$/.test(v)) return sendJson(res, 400, { error: 'That ' + k + ' handle has odd characters. Use only letters, numbers, _ . -' });
@@ -292,6 +299,7 @@ const server = http.createServer(async (req, res) => {
       }
       if (!(next.codeforces !== undefined ? next.codeforces : config.codeforces)) return sendJson(res, 400, { error: 'Your Codeforces handle is required.' });
       const changed = next.codeforces && next.codeforces !== config.codeforces;
+      const lcChanged = next.leetcode !== undefined && next.leetcode !== (config.leetcode || '');
       if (changed) {
         try {
           const r = await fetch('https://codeforces.com/api/user.info?handles=' + encodeURIComponent(next.codeforces), { signal: AbortSignal.timeout(7000) });
@@ -309,7 +317,7 @@ const server = http.createServer(async (req, res) => {
       Object.assign(config, next);
       if (b.clearGemini) delete config.geminiKey;
       if (changed) { const d = store.load(); d.lastSync = null; d.cfMaxSubId = 0; store.save(d); }
-      return sendJson(res, 200, { ok: true, needsSync: !!changed || !store.load().lastSync });
+      return sendJson(res, 200, { ok: true, needsSync: !!changed || lcChanged || !store.load().lastSync });
     }
     if (req.method === 'POST' && p === '/api/gemini-test') {
       const b = await readBody(req);
@@ -320,7 +328,7 @@ const server = http.createServer(async (req, res) => {
         const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
           method: 'POST', signal: AbortSignal.timeout(20000),
           headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Reply with the single word OK.' }] }], generationConfig: gcfg(model, 2048) }),
+          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'Reply with the single word OK.' }] }], generationConfig: { maxOutputTokens: 1024 } }),
         });
         const j = await r.json();
         if (j.error) return sendJson(res, 200, { ok: false, model, error: String(j.error.message || 'Gemini rejected the request').replace(key, '***') });
@@ -340,14 +348,13 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && p === '/api/voice') {
       const b = await readBody(req);
       const gkey = config.geminiKey || process.env.GEMINI_API_KEY;
-      if (!gkey) return sendJson(res, 200, { error: 'Voice in the desktop app needs a Gemini key. Add it in SETUP. You can still type.' });
+      if (!gkey) return sendJson(res, 200, { error: 'Voice in the desktop app needs "geminiKey" in config.json. You can still type.' });
       try {
         const sys = 'You are the voice coach inside a personal competitive programming dashboard. Use only this JSON context: ' + JSON.stringify(b.context || {}) + '. The user spoke the attached audio. Reply with exactly what they said on the first line, then a new line, then your answer in at most 3 short spoken-style sentences.';
-        const model = config.geminiModel || GEMINI_DEFAULT;
-        const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
+        const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + (config.geminiModel || 'gemini-2.5-flash') + ':generateContent', {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'x-goog-api-key': gkey },
-          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: sys }, { inline_data: { mime_type: 'audio/wav', data: b.audio } }] }], generationConfig: gcfg(model, 2048) }),
+          body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: sys }, { inline_data: { mime_type: 'audio/wav', data: b.audio } }] }], generationConfig: { maxOutputTokens: 1024 } }),
         });
         const j = await r.json();
         if (j.error) return sendJson(res, 200, { error: 'Gemini: ' + j.error.message });
@@ -364,27 +371,32 @@ const server = http.createServer(async (req, res) => {
       const key = config.anthropicKey || process.env.ANTHROPIC_API_KEY;
       if (!key && !gkey) return sendJson(res, 200, { reply: null });
       const sys = 'You are the voice coach inside a personal competitive programming dashboard. Answer in at most 3 short spoken-style sentences using only this JSON context. If something is not in it, say so. Context: ' + JSON.stringify(b.context || {});
-      const q = String(b.question || '').slice(0, 500);
-      try {
-        if (gkey) {
-          const model = config.geminiModel || GEMINI_DEFAULT;
+      if (gkey) {
+        try {
+          const model = config.geminiModel || 'gemini-2.5-flash';
           const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', {
             method: 'POST',
             headers: { 'content-type': 'application/json', 'x-goog-api-key': gkey },
-            body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: q }] }], generationConfig: gcfg(model, 2048) }),
+            body: JSON.stringify({ systemInstruction: { parts: [{ text: sys }] }, contents: [{ role: 'user', parts: [{ text: String(b.question || '').slice(0, 500) }] }], generationConfig: { maxOutputTokens: 1024 } }),
           });
           const j = await r.json();
           if (j.error) console.error('Gemini error:', j.error.message);
-          const t = (((j.candidates || [{}])[0].content || {}).parts || [{}])[0].text;
+          const t = j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts && j.candidates[0].content.parts[0] && j.candidates[0].content.parts[0].text;
           return sendJson(res, 200, { reply: t || null });
+        } catch (e) {
+          return sendJson(res, 200, { reply: null });
         }
+      }
+      try {
         const r = await fetch('https://api.anthropic.com/v1/messages', {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-          body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 300, system: sys, messages: [{ role: 'user', content: q }] }),
+          body: JSON.stringify({ model: 'claude-sonnet-5-5', max_tokens: 300,
+            system: 'You are the voice coach inside a personal competitive programming dashboard. Answer in at most 3 short spoken-style sentences using only this JSON context. If something is not in it, say so. Context: ' + JSON.stringify(b.context || {}),
+            messages: [{ role: 'user', content: String(b.question || '').slice(0, 500) }] }),
         });
         const j = await r.json();
-        return sendJson(res, 200, { reply: (j.content && j.content[0] && j.content[0].text) || null });
+        return sendJson(res, 200, { reply: j.content && j.content[0] && j.content[0].text || null });
       } catch (e) {
         return sendJson(res, 200, { reply: null });
       }

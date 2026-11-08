@@ -2,7 +2,7 @@
 (function () {
   'use strict';
 
-  var PLAT = { cf: 'Codeforces', ac: 'AtCoder', cc: 'CodeChef' };
+  var PLAT = { cf: 'Codeforces', ac: 'AtCoder', cc: 'CodeChef', lc: 'LeetCode' };
   var PAGES = ['dashboard', 'practice', 'review', 'contests'];
   var PAGE_TITLE = { dashboard: 'Dashboard', practice: 'Practice', review: 'Review', contests: 'Contests' };
   var SESSION_KEY = 'cp_mode_session_v2';
@@ -174,6 +174,17 @@
       'END:VCALENDAR',
     ].join('\r\n');
   }
+  // Opens Google Calendar's "new event" page already filled in (in the browser you are signed in to).
+  // Your phone's Google Calendar app then notifies you using that calendar's default notification time.
+  function gcalUrl(c) {
+    return (
+      'https://calendar.google.com/calendar/render?action=TEMPLATE' +
+      '&text=' + encodeURIComponent(PLAT[c.platform] + ': ' + c.name) +
+      '&dates=' + icsTime(c.start) + '/' + icsTime(c.end) +
+      '&details=' + encodeURIComponent('Register and take part: ' + c.url) +
+      '&location=' + encodeURIComponent(c.url)
+    );
+  }
   function downloadIcs(c) {
     var blob = new Blob([buildIcs(c)], { type: 'text/calendar' });
     var a = document.createElement('a');
@@ -269,6 +280,7 @@
     var cf = s.solved.cf.total;
     var ac = s.solved.ac.total;
     var cc = s.solved.cc.known ? s.solved.cc.total : 0;
+    var lc = s.solved.lc && s.solved.lc.known ? s.solved.lc.total : 0;
     var tot = s.solved.total;
     var base = tot || 1;
     function pct(n) {
@@ -283,9 +295,9 @@
       : 'CodeChef is not counted yet because its profile could not be read.';
     return (
       '<section class="card total"><div class="tleft"><div class="label">Total problems solved</div><div class="bignum">' + tot + '</div>' +
-      '<div class="muted">across Codeforces, AtCoder and CodeChef</div><div><span class="ptag">+' + week + ' this week</span></div></div>' +
-      '<div class="tright"><div class="split" role="img" aria-label="Share of solved problems by platform">' + seg(pct(cf), 'var(--cyan)') + seg(pct(ac), 'var(--amber)') + seg(pct(cc), 'var(--coral)') + '</div>' +
-      '<div class="legend">' + row('Codeforces', 'var(--cyan)', cf) + row('AtCoder', 'var(--amber)', ac) + row('CodeChef', 'var(--coral)', cc) + '</div>' +
+      '<div class="muted">across Codeforces, AtCoder, CodeChef and LeetCode</div><div><span class="ptag">+' + week + ' this week</span></div></div>' +
+      '<div class="tright"><div class="split" role="img" aria-label="Share of solved problems by platform">' + seg(pct(cf), 'var(--cyan)') + seg(pct(ac), 'var(--amber)') + seg(pct(cc), 'var(--coral)') + seg(pct(lc), 'var(--lime)') + '</div>' +
+      '<div class="legend">' + row('Codeforces', 'var(--cyan)', cf) + row('AtCoder', 'var(--amber)', ac) + row('CodeChef', 'var(--coral)', cc) + row('LeetCode', 'var(--lime)', lc) + '</div>' +
       '<p class="empty">' + ccNote + '</p></div></section>'
     );
   }
@@ -399,8 +411,10 @@
       s.ratings.ac && s.ratings.ac.contests ? ' · ' + s.ratings.ac.contests + ' contests' : '');
     var cc = tile('cc', 'CodeChef', 'c-cc', s.handles.cc, s.ratings.cc, 'https://www.codechef.com/users/' + encodeURIComponent(s.handles.cc || ''),
       s.ratings.cc && s.ratings.cc.stars ? ' · ' + s.ratings.cc.stars + '★' : '');
-    if (!cf && !ac && !cc) return '';
-    return '<section class="card rcard"><div class="label">Ratings</div><div class="rrow">' + cf + ac + cc + '</div></section>';
+    var lcTile = tile('lc', 'LeetCode', 'c-lc', s.handles.lc, s.ratings.lc, 'https://leetcode.com/u/' + encodeURIComponent(s.handles.lc || '') + '/',
+      s.ratings.lc && s.ratings.lc.contests ? ' · ' + s.ratings.lc.contests + ' contests' : '');
+    if (!cf && !ac && !cc && !lcTile) return '';
+    return '<section class="card rcard"><div class="label">Ratings</div><div class="rrow">' + cf + ac + cc + lcTile + '</div></section>';
   }
 
   // Motion: keeps looping animations in step across redraws, counts numbers up, fades cards in once per page.
@@ -739,8 +753,8 @@
       '<h2 style="font-size:clamp(24px,3.4vw,34px);font-weight:700;line-height:1.2">' + esc(c.name) + '</h2>' +
       '<div class="mono muted" style="font-size:13px">' + esc(fmtWhen(c.start)) + ' · ' + esc(fmtDur(c.start, c.end)) + '</div></div>' +
       '<div class="big-count" id="countdown" data-start="' + c.start + '" data-end="' + c.end + '">' + (live ? 'LIVE' : fmtClock(c.start - Date.now())) + '</div>' +
-      '<div class="btnrow"><a class="btn amber" href="' + esc(c.url) + '" target="_blank" rel="noopener">Register / Open</a><button class="btn" data-action="ics" data-idx="0">Add to calendar</button></div>' +
-      '<p class="empty">The calendar file adds alerts 1 day, 1 hour and 10 minutes before the start. Registration is done on the contest site.</p></section>'
+      '<div class="btnrow"><a class="btn amber" href="' + esc(c.url) + '" target="_blank" rel="noopener">Register / Open</a><a class="btn" href="' + esc(gcalUrl(c)) + '" target="_blank" rel="noopener">Add to Google Calendar</a><button class="btn" data-action="ics" data-idx="0">Download .ics</button></div>' +
+      '<p class="empty">Google Calendar notifies you on your phone using its default notification time (change it in Google Calendar settings, or edit the event before saving). The .ics file also carries alerts 1 day, 1 hour and 10 minutes before the start for calendar apps that read them. Registration is done on the contest site.</p></section>'
     );
   }
 
@@ -760,17 +774,17 @@
             return (
               '<div class="crow"><div class="cmain"><span class="plat ' + c.platform + '">' + esc(PLAT[c.platform].toUpperCase()) + '</span><div class="cname">' + esc(c.name) + '</div>' +
               '<div class="cwhen">' + esc(fmtWhen(c.start)) + ' · ' + esc(fmtDur(c.start, c.end)) + ' · <span data-rel-start="' + c.start + '" data-rel-end="' + c.end + '">' + (live ? 'live now' : esc(fmtRel(c.start - Date.now()))) + '</span></div></div>' +
-              '<div class="cacts"><button class="btn small" data-action="ics" data-idx="' + i + '">Add to calendar</button><a class="btn small" href="' + esc(c.url) + '" target="_blank" rel="noopener">Open</a></div></div>'
+              '<div class="cacts"><a class="btn small" href="' + esc(gcalUrl(c)) + '" target="_blank" rel="noopener">Google Calendar</a><button class="btn small" data-action="ics" data-idx="' + i + '">.ics</button><a class="btn small" href="' + esc(c.url) + '" target="_blank" rel="noopener">Open</a></div></div>'
             );
           })
           .join('') +
         '</div>' + errorLines();
     }
-    return '<section class="card"><div class="panel-head"><div class="label">All upcoming · Codeforces, AtCoder, CodeChef</div><button class="btn small" data-action="refresh-contests">Refresh</button></div>' + body + '</section>';
+    return '<section class="card"><div class="panel-head"><div class="label">All upcoming · Codeforces, AtCoder, CodeChef, LeetCode</div><button class="btn small" data-action="refresh-contests">Refresh</button></div>' + body + '</section>';
   }
 
   function pageContests() {
-    return pgHead('04 — CONTESTS', 'Upcoming', 'Contests', 'Codeforces, AtCoder and CodeChef in your local time.') + nextContestCard() + contestsPanel();
+    return pgHead('04 — CONTESTS', 'Upcoming', 'Contests', 'Codeforces, AtCoder, CodeChef and LeetCode in your local time.') + nextContestCard() + contestsPanel();
   }
 
   // ======================= the whole page =======================
@@ -848,7 +862,7 @@
         render();
       })
       .catch(function (e) {
-        S.contests = { contests: [], errors: { cf: e.message, ac: null, cc: null } };
+        S.contests = { contests: [], errors: { cf: e.message, ac: null, cc: null, lc: null } };
         render();
       });
   }
