@@ -15,8 +15,8 @@ function show(){load().then(function(){msg('');o.classList.add('on')})}
 g.onclick=show;$('scx').onclick=function(){o.classList.remove('on')};
 $('ssave').onclick=function(){msg('Saving…');var b={codeforces:$('s1').value,atcoder:$('s2').value,codechef:$('s3').value,leetcode:$('s6').value};
 fetch('/api/setup',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)}).then(function(r){return r.json().then(function(j){return{ok:r.ok,j:j}})}).then(function(x){if(!x.ok)return msg(x.j.error||'Could not save','e');
-var done=function(){sessionStorage.setItem('cp_skip_intro','1');location.reload()};
+var done=function(){location.reload()};
 if(x.j.needsSync){msg('Saved. Pulling your history, about a minute…','g');fetch('/api/sync',{method:'POST'}).then(done,done)}else done()}).catch(function(){msg('Could not save.','e')})};
 function boot(){fetch('/api/setup').then(function(r){return r.json()}).then(function(s){if(!s.configured)show()})}
-if(document.body.dataset.introDone)boot();else addEventListener('cp-intro-done',boot,{once:true});
+boot();
 })();

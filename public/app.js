@@ -33,6 +33,8 @@
     lastCheck: null,
     gt: '20',
     gd: defaultDeadline(),
+    showContestForm: false,
+    registeredContests: loadRegisteredContests(),
   };
 
   window.CP_STATE = function () { return { s: S.s, c: S.contests }; };
@@ -66,6 +68,18 @@
 
   function pad(n) {
     return n < 10 ? '0' + n : '' + n;
+  }
+
+  function loadRegisteredContests() {
+    try { return JSON.parse(localStorage.getItem('cp_registered_contests_v1') || '[]'); } catch (e) { return []; }
+  }
+
+  function saveRegisteredContests() {
+    localStorage.setItem('cp_registered_contests_v1', JSON.stringify(S.registeredContests));
+  }
+
+  function localDateTimeValue(date) {
+    return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   }
 
   function defaultDeadline() {
@@ -462,7 +476,7 @@
   }
 
   function pageDashboard() {
-    return statusBar() + banners() + ratingsCard() + '<div class="dash2">' + totalCard() + cfCategories() + '</div>';
+    return '<div class="dashboard-head"><div><div class="eyebrow">01 — Dashboard</div><h1 class="dashboard-title">Your progress</h1></div>' + statusBar() + '</div>' + banners() + ratingsCard() + '<div class="dash2">' + totalCard() + cfCategories() + '</div>';
   }
 
   // ======================= PAGE 2: PRACTICE =======================
@@ -734,7 +748,7 @@
 
   function pageReview() {
     return (
-      pgHead('03 — REVIEW', 'Why You', 'Fail', 'Tag every failure. Failed problems come back after 3, 10 and 30 days to be solved from scratch.') +
+      pgHead('03 — REVIEW', 'Practice', 'review', 'Tag every failure. Failed problems come back after 3, 10 and 30 days to be solved from scratch.') +
       statusBar() + banners() +
       '<div class="grid2">' + failuresPanel() + inboxPanel() + '</div>' + queuePanel()
     );
@@ -758,33 +772,35 @@
     );
   }
 
+  function registeredContestsForm() {
+    if (!S.showContestForm) return '';
+    return '<form class="contest-form" id="registeredContestForm"><div class="contest-form-head"><div><div class="label">New registration</div><p class="empty">Add the contest details to your personal list.</p></div><button type="button" class="btn small" data-action="close-contest-form" aria-label="Close form">Close</button></div><div class="contest-fields"><div class="field"><label for="contestName">Contest name *</label><input id="contestName" name="name" type="text" maxlength="120" placeholder="e.g. CodeSummit 3.0" required></div><div class="field"><label for="contestStart">Date and time *</label><input id="contestStart" name="start" type="datetime-local" min="' + localDateTimeValue(new Date()) + '" value="' + localDateTimeValue(new Date(Date.now() + 86400000)) + '" required></div><div class="field"><label for="contestDuration">Duration (minutes) *</label><input id="contestDuration" name="duration" type="number" min="1" max="10080" value="120" required></div><div class="field"><label for="contestUrl">Contest link</label><input id="contestUrl" name="url" type="url" placeholder="https://…"></div><div class="field contest-wide"><label for="contestNote">Notes (optional)</label><input id="contestNote" name="note" type="text" maxlength="160" placeholder="Platform, team, or other details"></div></div><div class="btnrow"><button class="btn primary" type="submit">Save registered contest</button><button class="btn" type="button" data-action="close-contest-form">Cancel</button></div></form>';
+  }
+
   function contestsPanel() {
-    var body;
-    if (!S.contests) {
-      body = '<p class="empty">Loading contests…</p>';
-    } else if (!S.contests.contests.length) {
-      body = '<p class="empty">No upcoming contests loaded.</p>' + errorLines();
-    } else {
-      body =
-        '<div class="list">' +
-        S.contests.contests
-          .slice(0, 12)
-          .map(function (c, i) {
-            var live = c.start <= Date.now();
-            return (
-              '<div class="crow"><div class="cmain"><span class="plat ' + c.platform + '">' + esc(PLAT[c.platform].toUpperCase()) + '</span><div class="cname">' + esc(c.name) + '</div>' +
-              '<div class="cwhen">' + esc(fmtWhen(c.start)) + ' · ' + esc(fmtDur(c.start, c.end)) + ' · <span data-rel-start="' + c.start + '" data-rel-end="' + c.end + '">' + (live ? 'live now' : esc(fmtRel(c.start - Date.now()))) + '</span></div></div>' +
-              '<div class="cacts"><a class="btn small" href="' + esc(gcalUrl(c)) + '" target="_blank" rel="noopener">Google Calendar</a><button class="btn small" data-action="ics" data-idx="' + i + '">.ics</button><a class="btn small" href="' + esc(c.url) + '" target="_blank" rel="noopener">Open</a></div></div>'
-            );
-          })
-          .join('') +
-        '</div>' + errorLines();
-    }
+    var feed = (S.contests && S.contests.contests || []).map(function (c, i) {
+      return { contest: c, feedIndex: i, registered: false };
+    });
+    var personal = S.registeredContests.filter(function (c) { return c.end > Date.now(); }).map(function (c) {
+      return { contest: c, registered: true };
+    });
+    var rows = feed.concat(personal).filter(function (row) { return row.contest.end > Date.now(); }).sort(function (a, b) {
+      return a.contest.start - b.contest.start;
+    });
+    var body = rows.length ? '<div class="list">' + rows.map(function (row) {
+      var c = row.contest;
+      var live = c.start <= Date.now();
+      if (row.registered) {
+        return '<div class="crow"><div class="cmain"><span class="plat custom">REGISTERED</span><div class="cname">' + esc(c.name) + '</div><div class="cwhen">' + esc(fmtWhen(c.start)) + ' · ' + esc(fmtDur(c.start, c.end)) + (c.note ? ' · ' + esc(c.note) : '') + ' · ' + (live ? 'live now' : esc(fmtRel(c.start - Date.now()))) + '</div></div><div class="cacts">' + (c.url ? '<a class="btn small" href="' + esc(c.url) + '" target="_blank" rel="noopener">Open</a>' : '') + '<button class="btn small" data-action="remove-registered-contest" data-id="' + esc(c.id) + '">Remove</button></div></div>';
+      }
+      return '<div class="crow"><div class="cmain"><span class="plat ' + c.platform + '">' + esc((PLAT[c.platform] || c.platform).toUpperCase()) + '</span><div class="cname">' + esc(c.name) + '</div><div class="cwhen">' + esc(fmtWhen(c.start)) + ' · ' + esc(fmtDur(c.start, c.end)) + ' · ' + (live ? 'live now' : esc(fmtRel(c.start - Date.now()))) + '</div></div><div class="cacts"><a class="btn small" href="' + esc(gcalUrl(c)) + '" target="_blank" rel="noopener">Google Calendar</a><button class="btn small" data-action="ics" data-idx="' + row.feedIndex + '">.ics</button><a class="btn small" href="' + esc(c.url) + '" target="_blank" rel="noopener">Open</a></div></div>';
+    }).join('') + '</div>' : '<p class="empty">No upcoming contests found. Add a registration with the button above.</p>';
+    if (S.contests && S.contests.errors) body += errorLines();
     return '<section class="card"><div class="panel-head"><div class="label">All upcoming · Codeforces, AtCoder, CodeChef, LeetCode</div><button class="btn small" data-action="refresh-contests">Refresh</button></div>' + body + '</section>';
   }
 
   function pageContests() {
-    return pgHead('04 — CONTESTS', 'Upcoming', 'Contests', 'Codeforces, AtCoder, CodeChef and LeetCode in your local time.') + nextContestCard() + contestsPanel();
+    return '<div class="contest-page-head">' + pgHead('04 — CONTESTS', 'Upcoming', 'Contests', 'Codeforces, AtCoder, CodeChef and LeetCode in your local time.') + '<button class="btn primary contest-add" data-action="add-registered-contest">＋ Add contest</button></div>' + registeredContestsForm() + nextContestCard() + contestsPanel();
   }
 
   // ======================= the whole page =======================
@@ -965,6 +981,23 @@
     if (ev.target.id === 'goalDate') S.gd = ev.target.value;
   });
 
+  document.addEventListener('submit', function (ev) {
+    if (ev.target.id !== 'registeredContestForm') return;
+    ev.preventDefault();
+    var form = ev.target;
+    var start = new Date(form.elements.start.value).getTime();
+    var duration = Number(form.elements.duration.value);
+    if (!Number.isFinite(start) || !Number.isFinite(duration) || duration < 1) return;
+    if (start <= Date.now()) { form.elements.start.setCustomValidity('Choose a future date and time so this appears in the upcoming list.'); form.elements.start.reportValidity(); return; }
+    form.elements.start.setCustomValidity('');
+    var url = form.elements.url.value.trim();
+    if (url && !/^https?:\/\//i.test(url)) { form.elements.url.setCustomValidity('Enter a link starting with http:// or https://'); form.elements.url.reportValidity(); return; }
+    S.registeredContests.push({ id: String(Date.now()), name: form.elements.name.value.trim(), start: start, end: start + duration * 60000, url: url, note: form.elements.note.value.trim() });
+    saveRegisteredContests();
+    S.showContestForm = false;
+    render();
+  });
+
   document.addEventListener('click', function (ev) {
     var el = ev.target.closest('[data-action]');
     if (!el) return;
@@ -973,6 +1006,9 @@
 
     if (act === 'sync') return void doSync();
     if (act === 'refresh-contests') return void loadContests(true);
+    if (act === 'add-registered-contest') { S.showContestForm = true; return void render(); }
+    if (act === 'close-contest-form') { S.showContestForm = false; return void render(); }
+    if (act === 'remove-registered-contest') { var id = el.getAttribute('data-id'); S.registeredContests = S.registeredContests.filter(function (c) { return c.id !== id; }); saveRegisteredContests(); return void render(); }
     if (act === 'check') return void pollWatch();
     if (act === 'mode') {
       S.mode = el.getAttribute('data-mode');
