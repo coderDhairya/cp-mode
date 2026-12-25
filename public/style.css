@@ -301,7 +301,7 @@ body #sm.e{color:var(--coral)}body #sm.g{color:var(--lime)}
 .navitem:nth-child(2):before{content:'≡'}
 .navitem:nth-child(3):before{content:'◫'}
 .topic-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(310px,100%),1fr));gap:22px}
-.card.subject{color:var(--text);text-decoration:none;background:#c7bcff}
+.card.subject{color:var(--text);text-decoration:none;background:var(--tint,#c7bcff)}
 .subject .goalbar{background:#ffffff99;height:9px}
 .subject h2{font-size:26px;letter-spacing:-.04em}
 .subject .mono,.crumb{font-size:13px}
@@ -328,12 +328,23 @@ body #sm.e{color:var(--coral)}body #sm.g{color:var(--lime)}
 .star[aria-pressed=true]{background:#ffda85}
 @media(max-width:660px){.trow a{flex-wrap:wrap;gap:7px}.trow strong{flex-basis:100%;order:2}.navitem:nth-child(2):before,.navitem:nth-child(3):before{display:none}}
 
-.card.subject.started{background:#ffac92}
-.card.subject.complete{background:#dbfa76}
+
+
 
 .category-card{position:relative}
 .category-card a{color:var(--text);text-decoration:none}
 .category-card .topic-title:after{content:"";position:absolute;inset:0;border-radius:16px}
 .topic-links{display:flex;flex-wrap:wrap;gap:7px;margin:3px 0 7px}
-.topic-links a{position:relative;background:#fffef9a8;border:1px solid #20221e55;border-radius:8px;font-size:13px;font-weight:600;padding:5px 9px}
+.topic-links a{position:relative;background:color-mix(in srgb,var(--tint) 65%,#fffef9);border:1px solid #20221e55;border-radius:8px;font-size:13px;font-weight:600;padding:5px 9px}
 .topic-links a:hover,.topic-links a:focus-visible{background:var(--card);border-color:var(--text);box-shadow:2px 2px var(--text)}
+
+.dash2,.dash-pair{align-items:stretch}
+.card.dash-sheet{background:#c7bcff}
+.card.dash-event{background:#ffda85;overflow-wrap:anywhere}
+.dash-event .panel-head:last-child{margin-top:auto}
+.dash-event .mono{font-size:20px}
+.dash-sheet .empty,.dash-pair a.arrow{color:var(--text)}
+
+.distribution .plot{overflow-x:auto;margin:auto 0}
+.plot svg{display:block;width:100%;min-width:470px;fill:var(--text);font:14px var(--mono)}
+.distribution .empty{text-align:center}

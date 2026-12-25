@@ -10,7 +10,7 @@
     syncing: false,
     fatal: null,
     loadError: null,
-    mode: 'topic',
+
     showContestForm: false,
     registeredContests: loadRegisteredContests(),
   };
@@ -300,32 +300,53 @@
     });
   }
 
-  function cfCategories() {
-    var s = S.s;
-    var topic = S.mode === 'topic';
-    var head =
-      '<div class="panel-head"><div class="label">Codeforces · by ' + (topic ? 'topic' : 'difficulty') + '</div>' +
-      '<div class="seg" role="group" aria-label="Group problems by">' +
-      '<button class="segb' + (topic ? ' on' : '') + '" data-action="mode" data-mode="topic" aria-pressed="' + topic + '">Topic</button>' +
-      '<button class="segb' + (!topic ? ' on' : '') + '" data-action="mode" data-mode="difficulty" aria-pressed="' + !topic + '">Difficulty</button></div></div>';
-    var body;
-    if (!s.solved.cf.total && !s.topics.length) {
-      body = '<p class="empty">Nothing here yet. Sync to load your Codeforces history.</p>';
-    } else if (topic) {
-      var list = s.topics.slice(0, 10);
-      var max = Math.max.apply(null, list.map(function (t) { return t.solved; }).concat([0]));
-      body =
-        '<div class="bars">' +
-        list.map(function (t) { return barRow(t.tag, t.solved, max, '', t.stuck ? '+' + t.stuck + ' stuck' : ''); }).join('') + '</div>' +
-        '<p class="empty">Tags come from Codeforces. A problem with several tags counts in each. The amber note is how many you tried but never solved.' +
-        (s.topics.length > 10 ? ' Showing the top 10 of ' + s.topics.length + ' topics.' : '') + '</p>';
-    } else {
-      var bands = s.solved.cf.bands;
-      var m2 = Math.max.apply(null, bands.map(function (b) { return b.count; }).concat([0]));
-      body = '<div class="bars">' + bands.map(function (b) { return barRow(b.label, b.count, m2, '', ''); }).join('') + '</div>' +
-        '<p class="empty">Difficulty is the Codeforces problem rating.</p>';
-    }
-    return '<section class="card">' + head + body + '</section>';
+  function difficultyCard() {
+    const {bands,total} = S.s.solved.cf;
+    const rated = bands.filter(b=>b.label!=='Unrated');
+    const unrated = total-rated.reduce((sum,b)=>sum+b.count,0);
+    const peak = Math.max(1,...rated.map(b=>b.count));
+    const unit = 10**Math.floor(Math.log10(peak/4));
+    const step = Math.max(1,Math.ceil(peak/4/unit)*unit);
+    const grid = Array.from({length:5},(_,i)=>{
+      const y=248-i*54;
+      return '<path d="M42 '+y+'H560" stroke="var(--line)" stroke-dasharray="4 4"/><text x="32" y="'+(y+5)+'" text-anchor="end">'+i*step+'</text>';
+    }).join('');
+
+    const colors = ['#dbfa76','#96e6cd','#9ed7ff','#c7bcff','#ffda85','#ffac92'];
+    const bars = rated.map(({count,label},i)=>{
+      const height=count*54/step;
+      const x=85+i*86, y=248-height;
+      const short=label.replace('800 and below','≤800').replace(' and up','+').replace(' to ','–');
+      const bar=count ? '<rect x="-25" y="'+y+'" width="50" height="'+height+'" rx="4" fill="'+colors[i]+'" stroke="var(--text)" stroke-width="1.5"/>' : '';
+      return '<g transform="translate('+x+' 0)" text-anchor="middle"><title>'+esc(label)+' · '+count+' solved</title>'+bar+
+        '<text y="'+(y-10)+'" font-weight="700" font-size="17">'+count+'</text><text y="275" font-size="13">'+esc(short)+'</text></g>';
+    }).join('');
+    return '<section class="card distribution"><div class="label">Difficulty distribution</div><div class="panel-head"><h2>Codeforces · '+total+' solved</h2><span class="ptag">'+unrated+' unrated</span></div>'+
+      '<div class="plot"><svg viewBox="0 0 590 295" role="img" aria-label="'+esc(rated.map(b=>b.label+': '+b.count+' solved').join(', '))+'">'+grid+
+      bars+'</svg></div><p class="empty">Problems solved by Codeforces rating range</p></section>';
+  }
+
+  function sheetSummary() {
+    const accepted=new Set(S.s.acceptedCF);
+    const rows=window.cp31;
+    const remaining=rows.filter(p=>!accepted.has('cf:'+p[2]+p[3]));
+    const n=rows.length-remaining.length, next=remaining[0];
+    return '<section class="card dash-sheet"><div class="panel-head"><div class="label">CP-31 progress</div><a class="arrow" href="#/cp31">View sheet ↗</a></div>'+
+      '<h2>'+n+' / '+rows.length+' solved</h2><div class="goalbar"><div style="width:'+100*n/rows.length+'%"></div></div>'+
+      (next?'<div class="empty">Next unsolved · '+next[0]+' rated</div><a class="arrow" target="_blank" rel="noopener" href="'+problemURL(String(next[2])+next[3])+'">'+esc(next[4])+' ↗</a>':'<strong>Sheet complete!</strong>')+'</section>';
+  }
+
+  function upcomingCard() {
+    const now=Date.now();
+    const feed=S.contests?.contests || [];
+    const saved=S.registeredContests.map(c=>({...c,registered:true}));
+    const events=saved.concat(feed).filter(c=>c.end>now).sort((a,b)=>a.start-b.start);
+    const c=events.find(c=>c.start>now) || events[0];
+    const head='<section class="card dash-event"><div class="panel-head"><div class="label">Upcoming contest</div><a class="arrow" href="#/contests">All contests ↗</a></div>';
+    if (!c) return head+(S.contests?'No upcoming contests loaded.':'Loading contests…')+'</section>';
+    return head+'<strong>'+esc(c.registered?'Registered':PLAT[c.platform])+' · '+esc(fmtWhen(c.start))+'</strong><h2>'+esc(c.name)+'</h2>'+
+      '<div class="panel-head"><strong class="mono" id="countdown" data-start="'+c.start+'" data-end="'+c.end+'"></strong>'+
+      (c.url?'<a class="btn small" target="_blank" rel="noopener" href="'+esc(c.url)+'">Open ↗</a>':'')+'</div></section>';
   }
 
   function acCategories() {
@@ -414,7 +435,7 @@
   }
 
   function pageDashboard() {
-    return '<div class="dashboard-head"><div><div class="eyebrow">01 — Dashboard</div><h1 class="dashboard-title">Your progress</h1></div>' + statusBar() + '</div>' + banners() + ratingsCard() + '<div class="dash2">' + totalCard() + cfCategories() + '</div>';
+    return '<div class="dashboard-head"><div><div class="eyebrow">01 — Dashboard</div><h1 class="dashboard-title">Your progress</h1></div>' + statusBar() + '</div>' + banners() + ratingsCard() + '<div class="dash2">' + totalCard() + difficultyCard() + '</div><div class="grid2 dash-pair">' + sheetSummary() + upcomingCard() + '</div>';
   }
 
   const {groups, names} = window.topicData;
@@ -445,6 +466,15 @@
     const solved = id => accepted.has('cf:'+id);
     const score = ids => ids.filter(solved).length;
     const categories = Object.keys(groups);
+    const palette = {
+      Fundamentals:'#dbfa76', Techniques:'#ffac92', Mathematics:'#ffda85',
+      'Data Structures':'#9ed7ff', Graphs:'#96e6cd', Trees:'#c7bcff', Advanced:'#ffb4d8'
+    };
+    function topicTint(name,title) {
+      const index = Object.keys(groups[name]).indexOf(title);
+      const accent = ['white','#ffda85','#c7bcff','#96e6cd','#ffac92','#9ed7ff','#ffb4d8'][index];
+      return 'color-mix(in srgb, '+(palette[name] || '#c7bcff')+' 72%, '+(accent || 'white')+')';
+    }
     const category = categories.find(c => topic ? Object.hasOwn(groups[c],topic) : slug(c)===path);
     const crumb = '<nav class="crumb"><a href="#/topics">← Topics</a>' +
       (topic ? ' / <a href="#/topics/'+slug(category)+'">'+esc(category)+'</a>' : '')+'</nav>';
@@ -456,8 +486,8 @@
         const members = Object.keys(groups[name]);
         const ids = [...new Set(Object.values(groups[name]).flatMap(core))];
         const n = score(ids);
-        const links = members.map(t=>'<a href="#/topics/'+slug(t)+'">'+esc(t)+'</a>').join('');
-        return '<section class="card subject category-card '+(n===ids.length?'complete':n?'started':'')+'">'+
+        const links = members.map(t=>'<a style="--tint:'+topicTint(name,t)+'" href="#/topics/'+slug(t)+'">'+esc(t)+'</a>').join('');
+        return '<section style="--tint:'+palette[name]+'" class="card subject category-card '+(n===ids.length?'complete':n?'started':'')+'">'+
           '<a class="topic-title" href="#/topics/'+slug(name)+'"><span class="topic-logo" aria-hidden="true">'+marks[i]+'</span><h2>'+esc(name)+'</h2><span aria-hidden="true">↗</span></a>'+
           '<div class="topic-links">'+links+'</div>'+
           '<div class="goalbar"><div style="width:'+100*n/ids.length+'%"></div></div>'+
@@ -469,7 +499,7 @@
         const ids = core(library[title]);
         const n = score(ids);
         const count = Object.keys(library[title]).length;
-        return '<a class="card subject '+(n===ids.length?'complete':n?'started':'')+'" href="#/topics/'+slug(title)+'">'+
+        return '<a style="--tint:'+topicTint(category,title)+'" class="card subject '+(n===ids.length?'complete':n?'started':'')+'" href="#/topics/'+slug(title)+'">'+
           '<div class="topic-title"><span class="topic-logo" aria-hidden="true">'+esc(symbols[title]||'<>')+'</span><h2>'+esc(title)+'</h2><span aria-hidden="true">↗</span></div>'+
           '<div class="goalbar"><div style="width:'+100*n/ids.length+'%"></div></div>'+
           '<div class="panel-head mono"><span>'+n+' / '+ids.length+' core solved</span><span>'+count+(count===1?' rating':' ratings')+'</span></div></a>';
@@ -493,7 +523,7 @@
       return '<div class="trow"><a href="'+problemURL(id)+'" target="_blank" rel="noopener"><span class="mono">'+id+'</span><strong>'+esc(names[id])+'</strong><span class="plat '+(solved(id)?'custom':'')+'">'+(solved(id)?'✓ Solved':'Unsolved')+'</span>↗</a>'+
         '<button class="star" aria-label="Bookmark '+id+'" aria-pressed="'+marked+'" data-action="star" data-key="'+id+'">'+(marked?'★':'☆')+'</button></div>';
     }
-    return head+'<section class="card sheet31"><div class="panel-head"><h2>'+score(core(buckets))+' / '+core(buckets).length+' core solved</h2><span>Choose a rating</span></div><div class="levels31">'+levels+'</div></section>'+
+    return head+'<section class="card sheet31" style="background:'+topicTint(category,topic)+'"><div class="panel-head"><h2>'+score(core(buckets))+' / '+core(buckets).length+' core solved</h2><span>Choose a rating</span></div><div class="levels31">'+levels+'</div></section>'+
       '<section class="card"><div class="panel-head"><h2>'+selected+' · '+score(main)+'/'+main.length+' core solved</h2><button class="btn small" data-action="randomTopic" '+(!candidates.length?'disabled':'')+'>Random problem ↗</button></div>'+
       '<div class="seg topic-filter">'+filters+'</div><div>'+(visible.map(row).join('')||'<p class="empty">No matching core problems.</p>')+'</div>'+
       (extra.length?'<div class="panel-head"><span>Additional · '+score(extra)+'/'+extra.length+' solved</span><button class="btn" data-action="more">'+(expanded?'Show less':'Show more ('+more.length+')')+'</button></div>'+
@@ -601,6 +631,11 @@
     if (cd) {
       var st = +cd.getAttribute('data-start');
       var en = +cd.getAttribute('data-end');
+      if (cd.closest(".dash-event") && (now>=en || (now>=st && !cd.dataset.live))) {
+        const upcoming=(S.contests?.contests || []).concat(S.registeredContests).some(c=>c.start>now && c.end>now);
+        if (now>=en || upcoming) return render();
+        cd.dataset.live='1';
+      }
       cd.textContent = now >= en ? 'ENDED' : now >= st ? 'LIVE' : fmtClock(st - now);
     }
     var synced = document.getElementById('synced');
@@ -684,10 +719,6 @@
     if (act === 'add-registered-contest') { S.showContestForm = true; return void render(); }
     if (act === 'close-contest-form') { S.showContestForm = false; return void render(); }
     if (act === 'remove-registered-contest') { var id = el.getAttribute('data-id'); S.registeredContests = S.registeredContests.filter(function (c) { return c.id !== id; }); saveRegisteredContests(); return void render(); }
-    if (act === 'mode') {
-      S.mode = el.getAttribute('data-mode');
-      return void render();
-    }
     if (act === 'ics') {
       var c = S.contests && S.contests.contests[+el.getAttribute('data-idx')];
       if (c) downloadIcs(c);
