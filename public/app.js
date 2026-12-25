@@ -1,38 +1,16 @@
-// CP Mode: four pages (Dashboard, Practice, Review, Contests). Talks to server.js on this computer.
 (function () {
   'use strict';
 
   var PLAT = { cf: 'Codeforces', ac: 'AtCoder', cc: 'CodeChef', lc: 'LeetCode' };
-  var PAGES = ['dashboard', 'practice', 'review', 'contests', 'cp31'];
-  var PAGE_TITLE = { dashboard: 'Dashboard', practice: 'Practice', review: 'Review', contests: 'Contests', cp31: 'CP-31' };
-  var SESSION_KEY = 'cp_mode_session_v2';
-  var SESSION_MIN = 45;
-  var SKIP = []; // problems you finished or skipped this run, never shown again
-  var VERDICT = {
-    OK: 'Accepted',
-    WRONG_ANSWER: 'Wrong answer',
-    TIME_LIMIT_EXCEEDED: 'Time limit',
-    RUNTIME_ERROR: 'Runtime error',
-    MEMORY_LIMIT_EXCEEDED: 'Memory limit',
-    CHALLENGED: 'Hacked',
-    IDLENESS_LIMIT_EXCEEDED: 'Idle limit',
-    PRESENTATION_ERROR: 'Presentation',
-    REJECTED: 'Rejected',
-  };
-
+  var PAGES = ['dashboard','cp31','topics','contests'];
+  var PAGE_TITLE = {dashboard:'Dashboard',cp31:'CP-31',topics:'Topics',contests:'Contests'};
   var S = {
     s: null,
     contests: null,
-    rec: null,
     syncing: false,
     fatal: null,
     loadError: null,
     mode: 'topic',
-    watching: false,
-    watchErr: null,
-    lastCheck: null,
-    gt: '20',
-    gd: defaultDeadline(),
     showContestForm: false,
     registeredContests: loadRegisteredContests(),
   };
@@ -82,11 +60,6 @@
     return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   }
 
-  function defaultDeadline() {
-    var d = new Date(Date.now() + 30 * 86400000);
-    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
-  }
-
   function fmtClock(ms) {
     var s = Math.max(0, Math.floor(ms / 1000));
     var d = Math.floor(s / 86400);
@@ -130,28 +103,9 @@
     return Math.floor(h / 24) + ' d ago';
   }
 
-  function verdictLabel(v) {
-    return VERDICT[v] || String(v || '').replace(/_/g, ' ').toLowerCase();
-  }
-
-  function getSession() {
-    try {
-      return JSON.parse(localStorage.getItem(SESSION_KEY) || 'null');
-    } catch (e) {
-      return null;
-    }
-  }
-  function setSession(v) {
-    try {
-      if (v) localStorage.setItem(SESSION_KEY, JSON.stringify(v));
-      else localStorage.removeItem(SESSION_KEY);
-    } catch (e) {
-      /* ignore */
-    }
-  }
-
   function currentPage() {
     var h = (location.hash || '').replace(/^#\/?/, '');
+    if (h.startsWith('topics/')) return 'topics';
     return PAGES.indexOf(h) >= 0 ? h : 'dashboard';
   }
 
@@ -241,22 +195,6 @@
         return '<div class="banner">' + esc(m) + '</div>';
       })
       .join('');
-  }
-
-  function chipsHtml(key, suggest, sub) {
-    var rs = S.s.reasons;
-    return (
-      '<div class="chips">' +
-      Object.keys(rs)
-        .map(function (r) {
-          return (
-            '<button class="chip' + '' + '" data-action="' + (sub ? 'evtag' : 'tag') + '" data-key="' + esc(key) + '" data-reason="' + r + '"' +
-            (sub ? ' data-sub="' + esc(sub) + '"' : '') + '>' + esc(rs[r]) + '</button>'
-          );
-        })
-        .join('') +
-      '</div>'
-    );
   }
 
   function barRow(label, count, max, cls, note, top) {
@@ -479,282 +417,89 @@
     return '<div class="dashboard-head"><div><div class="eyebrow">01 — Dashboard</div><h1 class="dashboard-title">Your progress</h1></div>' + statusBar() + '</div>' + banners() + ratingsCard() + '<div class="dash2">' + totalCard() + cfCategories() + '</div>';
   }
 
-  // ======================= PAGE 2: PRACTICE =======================
-  function rightNowCard() {
-    var s = S.s;
-    var rn = s.rightNow;
-    var sess = getSession();
+  const {groups, names} = window.topicData;
 
-    if (rn.type === 'sync') {
-      return (
-        '<section class="card hot hero"><div class="label">Right now</div><h2>Pull in your history</h2>' +
-        '<p class="desc">Nothing to show yet. Sync once and this card will tell you what to do next: a re-solve, a post-mortem, or a fresh problem at your level.</p>' +
-        '<div class="btnrow"><button class="btn primary" data-action="sync"' + (S.syncing ? ' disabled' : '') + '>' + (S.syncing ? 'Syncing…' : 'Sync now') + '</button></div></section>'
-      );
+  const stars = new Set(JSON.parse(localStorage.getItem('cp-stars') || '[]'));
+  let topicFilter = 'All', expanded = false, candidates = [];
+  const core = buckets => Object.values(buckets).flatMap(ids => ids.slice(0,10));
+  const problemURL = id => 'https://codeforces.com/problemset/problem/' + id.replace(/^(\d+)/,'$1/');
+
+  const symbols = {
+    Arrays:'[ ]', Strings:'Aa', Sorting:'↑↓', Implementation:'>_',
+    'Prefix Sum':'Σ', 'Difference Array':'Δ', 'Two Pointers':'→←',
+    'Sliding Window':'▣', 'Binary Search':'½', Greedy:'◆', 'Constructive Algorithms':'⚒︎',
+    'Number Theory':'ℕ', 'GCD & LCM':'∩', 'Modular Arithmetic':'%', Combinatorics:'n!', 'Bit Manipulation':'01',
+    'Maps & Sets':'{ }', Stack:'≡', Queue:'⇥', Heap:'△', DSU:'∪', 'Segment Tree':'⊥', 'Fenwick Tree':'BIT',
+    BFS:'◎', DFS:'↳', 'Shortest Paths':'⇢', 'Topological Sort':'≺', MST:'⋈',
+    'Tree Traversal':'⑂', LCA:'⋀', 'Tree DP':'T[]', Recursion:'↻', Backtracking:'↶',
+    'Dynamic Programming':'DP', 'Divide & Conquer':'÷', 'String Algorithms':'KMP'
+  };
+  const library = Object.assign({}, ...Object.values(groups));
+  const slug = title => title.toLowerCase().replace(/[^a-z0-9]+/g,'-');
+  function topicsPage() {
+    const [,path,oldIndex] = location.hash.slice(2).split('/');
+    const titles = Object.keys(library);
+    const topic = oldIndex === undefined ? titles.find(t => slug(t) === path)
+      : Object.keys(Object.values(groups)[path] || {})[oldIndex];
+    const accepted = new Set(S.s.acceptedCF || []);
+    const solved = id => accepted.has('cf:'+id);
+    const score = ids => ids.filter(solved).length;
+    const categories = Object.keys(groups);
+    const category = categories.find(c => topic ? Object.hasOwn(groups[c],topic) : slug(c)===path);
+    const crumb = '<nav class="crumb"><a href="#/topics">← Topics</a>' +
+      (topic ? ' / <a href="#/topics/'+slug(category)+'">'+esc(category)+'</a>' : '')+'</nav>';
+    const head = '<div class="dashboard-head"><div>'+ (category?crumb:'<div class="eyebrow">03 — Library</div>') +
+      '<h1 class="dashboard-title">'+esc(topic||category||'Topics')+'</h1></div>'+statusBar()+'</div>'+banners();
+    if (!category) {
+      const marks = ['[ ]','⇄','Σ','{ }','◎','⑂','∞'];
+      return head+'<div class="topic-grid">'+categories.map((name,i)=>{
+        const members = Object.keys(groups[name]);
+        const ids = [...new Set(Object.values(groups[name]).flatMap(core))];
+        const n = score(ids);
+        const links = members.map(t=>'<a href="#/topics/'+slug(t)+'">'+esc(t)+'</a>').join('');
+        return '<section class="card subject category-card '+(n===ids.length?'complete':n?'started':'')+'">'+
+          '<a class="topic-title" href="#/topics/'+slug(name)+'"><span class="topic-logo" aria-hidden="true">'+marks[i]+'</span><h2>'+esc(name)+'</h2><span aria-hidden="true">↗</span></a>'+
+          '<div class="topic-links">'+links+'</div>'+
+          '<div class="goalbar"><div style="width:'+100*n/ids.length+'%"></div></div>'+
+          '<div class="panel-head mono"><span>'+n+' / '+ids.length+' core solved</span><span>'+members.length+' topics</span></div></section>';
+      }).join('')+'</div>';
     }
-
-    var item = null;
-    var title = '';
-    var desc = '';
-    var chip = '';
-    var extra = '';
-    var key = '';
-
-    if (rn.type === 'resolve') {
-      item = rn.item;
-      key = item.key;
-      title = 'Re-solve from scratch';
-      chip = '<div class="tag-amber">DUE</div>';
-      desc = esc(item.name) + ' (' + esc(item.label) + '), ' + (item.rating ? 'rated ' + item.rating : 'unrated') + '. ' + esc(item.stageLabel) + ' review.' +
-        (item.reasonLabel ? ' You tagged the cause as: ' + esc(item.reasonLabel.toLowerCase()) + '.' : '') + ' No editorial, no peeking.';
-      extra =
-        '<div class="qlabel">After your attempt' + (item.platform === 'cf' ? ' (an accepted Codeforces submission counts by itself)' : '') + '</div><div class="btnrow">' +
-        '<button class="btn small" data-action="resolve" data-key="' + esc(key) + '" data-result="solved">I solved it</button>' +
-        '<button class="btn small" data-action="resolve" data-key="' + esc(key) + '" data-result="failed">Failed again</button>' +
-        '<button class="btn small" data-action="resolve" data-key="' + esc(key) + '" data-result="dismiss">Drop it</button></div>';
-    } else if (rn.type === 'postmortem') {
-      item = rn.item;
-      key = item.key;
-      title = 'Tag your last failure';
-      chip = '<div class="tag-amber">TO DO</div>';
-      desc = esc(item.name) + ' (' + esc(item.label) + '), ' + (item.rating ? 'rated ' + item.rating : 'unrated') + '. You made ' + item.attempts + ' attempt' + (item.attempts > 1 ? 's' : '') +
-        ' and never solved it. Why did it fail? Be honest, the pattern is the whole point.';
-      var inFeed = sess && (sess.events || []).some(function (e) {
-        return e.key === key && e.verdict !== 'OK';
-      });
-      extra = inFeed
-        ? '<div class="qlabel">This failure is in your live session below. Tag it there.</div>'
-        : '<div class="qlabel">Pick the main reason. The highlighted one is my guess from the last verdict.</div>' + chipsHtml(key, item.suggest);
-    } else {
-      var r = S.rec && S.rec.items && S.rec.items[0];
-      title = 'Solve one new problem';
-      if (r) {
-        item = { name: r.name, label: r.label, rating: r.rating, url: r.url, tags: r.tags, platform: 'cf' };
-        key = 'cf:' + r.label;
-        desc = esc(r.name) + ' (' + esc(r.label) + '), rated ' + r.rating + '. ' + esc(r.why) + '. Picked for your level.';
-      } else if (S.rec && S.rec.error) {
-        desc = esc(S.rec.error);
-      } else {
-        desc = 'Finding a problem at your level…';
-      }
+    if (!topic) {
+      return head+'<div class="topic-grid">'+Object.keys(groups[category]).map(title=>{
+        const ids = core(library[title]);
+        const n = score(ids);
+        const count = Object.keys(library[title]).length;
+        return '<a class="card subject '+(n===ids.length?'complete':n?'started':'')+'" href="#/topics/'+slug(title)+'">'+
+          '<div class="topic-title"><span class="topic-logo" aria-hidden="true">'+esc(symbols[title]||'<>')+'</span><h2>'+esc(title)+'</h2><span aria-hidden="true">↗</span></div>'+
+          '<div class="goalbar"><div style="width:'+100*n/ids.length+'%"></div></div>'+
+          '<div class="panel-head mono"><span>'+n+' / '+ids.length+' core solved</span><span>'+count+(count===1?' rating':' ratings')+'</span></div></a>';
+      }).join('')+'</div>';
     }
-
-    var running = !!sess;
-    var timer = running ? fmtClock(Math.max(0, sess.start + SESSION_MIN * 60000 - Date.now())) : pad(SESSION_MIN) + ':00';
-    var tags = item && item.tags && item.tags.length ? item.tags.slice(0, 2).join(', ') : item ? PLAT[item.platform || 'cf'] : '-';
-
-    var buttons = '';
-    if (item && item.url) {
-      if (rn.type === 'postmortem') {
-        buttons = '<a class="btn primary" href="' + esc(item.url) + '" target="_blank" rel="noopener">Open problem</a>';
-      } else if (running && sess.key === key) {
-        buttons = '<a class="btn primary" href="' + esc(item.url) + '" target="_blank" rel="noopener">Open problem</a><button class="btn" data-action="endsession">End session</button>';
-      } else {
-        buttons = '<button class="btn primary" data-action="enter" data-key="' + esc(key) + '" data-url="' + esc(item.url) + '">Enter CP Mode</button>' + (rn.type === 'practice' ? '<button class="btn" data-action="newrec">Another problem</button>' : '');
-      }
+    const buckets = library[topic];
+    const rating = Number(localStorage.getItem('rating:'+topic));
+    const selected = buckets[rating]?rating:Number(Object.keys(buckets)[0]);
+    const ids = buckets[selected], main = ids.slice(0,10), extra = ids.slice(10);
+    const levels = Array.from({length:12},(_,i)=>{
+      const r=800+100*i, list=(buckets[r]||[]).slice(0,10), n=score(list);
+      return '<button class="level31" data-action="rating" data-key="'+r+'" data-topic="'+topic+'" aria-pressed="'+(r===selected)+'" '+(!list.length?'disabled':'')+'>'+r+
+        '<small>'+(list.length?n+'/'+list.length:'—')+'</small><progress max="'+(list.length||1)+'" value="'+n+'"></progress></button>';
+    }).join('');
+    const filters = ['All','Unsolved','Solved','Bookmarked'].map(f=>'<button class="segb '+(topicFilter===f?'on':'')+'" data-action="topicFilter" data-key="'+f+'">'+f+'</button>').join('');
+    const matches = id => topicFilter==='All'||(topicFilter==='Bookmarked'?stars.has(id):solved(id)===(topicFilter==='Solved'));
+    const visible = main.filter(matches), more = extra.filter(matches);
+    candidates = visible.concat(expanded?more:[]);
+    function row(id){
+      const marked = stars.has(id);
+      return '<div class="trow"><a href="'+problemURL(id)+'" target="_blank" rel="noopener"><span class="mono">'+id+'</span><strong>'+esc(names[id])+'</strong><span class="plat '+(solved(id)?'custom':'')+'">'+(solved(id)?'✓ Solved':'Unsolved')+'</span>↗</a>'+
+        '<button class="star" aria-label="Bookmark '+id+'" aria-pressed="'+marked+'" data-action="star" data-key="'+id+'">'+(marked?'★':'☆')+'</button></div>';
     }
-
-    if (running && sess.done && rn.type === 'practice') {
-      title = 'Solved!';
-      desc = 'Accepted. Ready for the next one?';
-      buttons = '<button class="btn primary" data-action="nextprob">Next problem</button><button class="btn" data-action="endsession">End session</button>';
-    }
-    return (
-      '<section class="card hot hero"><div class="panel-head"><div class="label">Right now</div>' + chip + '</div>' +
-      '<div style="display:flex;flex-direction:column;gap:10px"><h2>' + title + '</h2><p class="desc">' + desc + '</p></div>' +
-      (item
-        ? '<div class="tiles"><div class="tile"><div class="label">Session timer</div><div class="big" id="timer"' + (running ? ' data-start="' + sess.start + '"' : '') + ' style="color:var(--cyan)">' + timer + '</div></div>' +
-          '<div class="tile"><div class="label">Rating</div><div class="big">' + (item.rating || 'n/a') + '</div></div>' +
-          '<div class="tile"><div class="label">Tags</div><div class="mono" style="font-size:14px;line-height:1.5;padding-top:6px">' + esc(tags) + '</div></div></div>'
-        : '') +
-      (buttons ? '<div class="btnrow">' + buttons + '</div>' : '') + extra + '</section>'
-    );
+    return head+'<section class="card sheet31"><div class="panel-head"><h2>'+score(core(buckets))+' / '+core(buckets).length+' core solved</h2><span>Choose a rating</span></div><div class="levels31">'+levels+'</div></section>'+
+      '<section class="card"><div class="panel-head"><h2>'+selected+' · '+score(main)+'/'+main.length+' core solved</h2><button class="btn small" data-action="randomTopic" '+(!candidates.length?'disabled':'')+'>Random problem ↗</button></div>'+
+      '<div class="seg topic-filter">'+filters+'</div><div>'+(visible.map(row).join('')||'<p class="empty">No matching core problems.</p>')+'</div>'+
+      (extra.length?'<div class="panel-head"><span>Additional · '+score(extra)+'/'+extra.length+' solved</span><button class="btn" data-action="more">'+(expanded?'Show less':'Show more ('+more.length+')')+'</button></div>'+
+      (expanded?'<div>'+(more.map(row).join('')||'No matching additional problems.')+'</div>':''):'')+'</section>';
   }
 
-  function eventRow(ev) {
-    var ok = ev.verdict === 'OK';
-    var test = !ok && ev.passed != null ? ' · failed on test ' + (ev.passed + 1) : '';
-    var sess = getSession();
-    var mins = sess ? Math.max(0, Math.round((ev.at - sess.start) / 60000)) : null;
-    var tail = '';
-    if (ok) {
-      tail = '<p class="empty">' + (mins != null ? 'Accepted ' + mins + ' min into the session. ' : '') + (ev.resolved ? 'This counts as a successful re-solve.' : '') + '</p>';
-    } else if ((S.s.tags && S.s.tags[ev.key]) || (ev.tagged && typeof ev.tagged === 'string')) {
-      var tr = (S.s.tags && S.s.tags[ev.key]) || ev.tagged;
-      tail = '<p class="empty">Tagged: ' + esc(S.s.reasons[tr] || tr) + '</p>';
-    } else if (ev.superseded) {
-      tail = '<p class="empty">You solved it afterwards, so no tag is needed.</p>';
-    } else if (ev.solved) {
-      tail = '<p class="empty">You had already solved this one before.</p>';
-    } else if (ev.tagged) {
-      tail = '<p class="empty">Already tagged earlier.</p>';
-    } else {
-      tail = '<div class="qlabel">Why did it fail? The highlighted reason is my guess from the verdict.</div>' + chipsHtml(ev.key, ev.suggest, ev.sub);
-    }
-    return (
-      '<div class="item"><div class="item-top"><div class="badge ' + (ok ? 'ok' : 'bad') + '">' + esc(verdictLabel(ev.verdict)) + '</div>' +
-      '<div class="item-main"><a href="' + esc(ev.url) + '" target="_blank" rel="noopener">' + esc(ev.name) + '</a><div class="meta">' + esc(ev.label) + (ev.rating ? ' · rated ' + ev.rating : '') + esc(test) + '</div></div>' +
-      '<div class="item-end">' + esc(fmtAgo(ev.at)) + '</div></div>' + tail + '</div>'
-    );
-  }
-
-  function liveCard() {
-    var sess = getSession();
-    if (!sess) return '';
-    var evs = (sess.events || []).slice().reverse().slice(0, 8);
-    var watchable = sess.key.indexOf('ac:') !== 0;
-    var status;
-    if (!watchable) {
-      status = 'This is an AtCoder problem. Live watching works for Codeforces only. After you submit, press Sync now.';
-    } else if (S.watchErr) {
-      status = 'Could not check Codeforces: ' + esc(S.watchErr);
-    } else {
-      status = 'Watching your Codeforces submissions every 30 seconds. ' + (S.lastCheck ? 'Last check <span id="lastcheck" data-at="' + S.lastCheck + '">' + esc(fmtAgo(S.lastCheck)) + '</span>.' : 'First check in a moment.');
-    }
-    return (
-      '<section class="card"><div class="panel-head"><div class="label">Live session</div>' +
-      (watchable ? '<button class="btn small" data-action="check"' + (S.watching ? ' disabled' : '') + '>' + (S.watching ? 'Checking…' : 'Check now') + '</button>' : '') + '</div>' +
-      '<p class="empty">' + status + '</p>' +
-      (evs.length
-        ? '<div class="list">' + evs.map(eventRow).join('') + '</div>'
-        : watchable ? '<p class="empty">Submit on Codeforces as usual. Your verdicts will show up here, and a failed one asks you why.</p>' : '') +
-      '</section>'
-    );
-  }
-
-  function goalCard() {
-    var g = S.s.goal;
-    var head = '<div class="label">Goal</div>';
-    if (!g) {
-      return (
-        '<section class="card">' + head + '<h3 style="font-size:22px;font-weight:700">Set a target</h3>' +
-        '<p class="empty">Solve a number of problems on Codeforces and AtCoder by a date. Only problems solved from today count.</p>' +
-        '<div class="btnrow" style="align-items:flex-end"><div class="field"><label for="goalTarget">Problems</label><input id="goalTarget" type="number" min="1" max="2000" value="' + esc(S.gt) + '"></div>' +
-        '<div class="field"><label for="goalDate">Deadline</label><input id="goalDate" type="date" value="' + esc(S.gd) + '"></div></div>' +
-        '<div class="btnrow"><button class="btn primary" data-action="goal-set">Set goal</button></div></section>'
-      );
-    }
-    var status;
-    if (g.reached) status = 'Goal reached. Nice work.';
-    else if (g.expired) status = 'The deadline passed with ' + g.remaining + ' to go.';
-    else status = g.daysLeft + ' day' + (g.daysLeft === 1 ? '' : 's') + ' left. About ' + g.perDay + ' per day to finish on time.';
-    return (
-      '<section class="card">' + head + '<div style="display:flex;align-items:baseline;gap:10px"><div class="goalnum">' + g.done + '</div><div class="muted">of ' + g.target + ' problems by ' + esc(fmtDay(g.deadline)) + '</div></div>' +
-      '<div class="goalbar" role="progressbar" aria-valuenow="' + g.pct + '" aria-valuemin="0" aria-valuemax="100"><div style="width:' + g.pct + '%"></div></div>' +
-      '<p class="empty">' + esc(status) + '</p><div class="btnrow"><button class="btn small" data-action="goal-clear">' + (g.reached || g.expired ? 'Set a new goal' : 'Clear goal') + '</button></div></section>'
-    );
-  }
-
-  function recPanel() {
-    var body;
-    var sub = '';
-    if (!S.rec) {
-      body = '<p class="empty">Picking problems…</p>';
-    } else if (S.rec.error) {
-      body = '<p class="empty" style="color:var(--amber)">' + esc(S.rec.error) + '</p>';
-    } else if (!S.rec.items.length) {
-      body = '<p class="empty">No problems found in this range.</p>';
-    } else {
-      sub = '<span class="ptag">rated ' + S.rec.target.lo + ' to ' + S.rec.target.hi + '</span>';
-      body =
-        '<div class="list cols">' +
-        S.rec.items
-          .map(function (r) {
-            return (
-              '<div class="item"><div class="item-top"><div class="badge">' + r.rating + '</div><div class="item-main"><a href="' + esc(r.url) + '" target="_blank" rel="noopener">' + esc(r.name) + '</a>' +
-              '<div class="meta">' + esc(r.why) + (r.tags.length ? ' · ' + esc(r.tags.slice(0, 2).join(', ')) : '') + '</div></div></div></div>'
-            );
-          })
-          .join('') +
-        '</div>';
-    }
-    return '<section class="card"><div class="panel-head"><div class="label">Recommended · Codeforces</div>' + sub + '</div>' + body + '</section>';
-  }
-
-  function pagePractice() {
-    return (
-      pgHead('02 — PRACTICE', 'Train in', 'CP Mode', 'One task at a time. Submit on the contest site and the app picks up the verdict.') +
-      statusBar() + banners() +
-      '<div class="grid21"><div class="stack">' + rightNowCard() + liveCard() + '</div><div class="stack">' + goalCard() + '</div></div>' +
-      recPanel()
-    );
-  }
-
-  // ======================= PAGE 3: REVIEW =======================
-  function failuresPanel() {
-    var s = S.s;
-    var max = s.failures.length ? s.failures[0].count : 0;
-    var body;
-    if (!s.taggedLast30) {
-      body = '<p class="empty">No tags yet. Tag a failed problem and your pattern will show up here. This chart is the most valuable thing in the app.</p>';
-    } else {
-      var bars = s.failures
-        .map(function (f, i) {
-          var isTop = i === 0 && f.count > (s.failures[1] ? s.failures[1].count : 0);
-          return barRow(f.label, f.count, max, isTop ? 'amber' : '', '', isTop);
-        })
-        .join('');
-      var byKey = {};
-      s.failures.forEach(function (f) {
-        byKey[f.reason] = f.count;
-      });
-      var insight =
-        byKey.bug > byKey.no_idea
-          ? 'Implementation bugs beat "didn\'t see the idea" ' + byKey.bug + ' to ' + byKey.no_idea + '. Practice writing clean code, not just learning new topics.'
-          : 'Most common cause: ' + s.failures[0].label.toLowerCase() + ' (' + s.failures[0].count + ' of ' + s.taggedLast30 + ').';
-      body = '<div class="bars">' + bars + '</div><div class="note">' + esc(insight) + '</div>';
-    }
-    var weak = s.weakTags.length ? '<p class="empty">Weakest Codeforces topics: ' + s.weakTags.map(function (t) { return esc(t.tag); }).join(', ') + '.</p>' : '';
-    return '<section class="card"><div class="panel-head"><div class="label">Why you fail · last 30 days</div><span class="ptag">' + s.taggedLast30 + ' tagged</span></div>' + body + weak + '</section>';
-  }
-
-  function inboxPanel() {
-    var rs = S.s.reasons;
-    return '<section class="card"><div class="panel-head"><div class="label">Log a failure</div></div>' +
-      '<p class="empty">Nothing is pulled in automatically. You decide what to log.</p>' +
-      '<div class="flform"><input id="flName" type="text" placeholder="Problem name or link" autocomplete="off">' +
-      '<input id="flRating" type="number" placeholder="Rating (optional)">' +
-      '<select id="flReason">' + Object.keys(rs).map(function (r) { return '<option value="' + r + '">' + esc(rs[r]) + '</option>'; }).join('') + '</select>' +
-      '<button class="btn primary" data-action="fl-save">Save and schedule re-solve</button></div></section>';
-  }
-
-  function queuePanel() {
-    var s = S.s;
-    var now = Date.now();
-    var body;
-    if (!s.queue.length) {
-      body = '<p class="empty">Empty. When you tag a failed problem it comes back after 3, 10 and 30 days so you re-solve it from scratch.</p>';
-    } else {
-      body =
-        '<div class="list cols">' +
-        s.queue
-          .map(function (q) {
-            var due = q.due <= now;
-            return (
-              '<div class="item' + (due ? ' due' : '') + '"><div class="item-top"><div class="badge">' + esc(q.stageLabel) + '</div>' +
-              '<div class="item-main"><a href="' + esc(q.url) + '" target="_blank" rel="noopener">' + esc(q.name) + '</a><div class="meta">' + (q.rating ? 'rated ' + q.rating : 'unrated') + ' · ' + esc(PLAT[q.platform]) +
-              (q.reasonLabel ? ' · ' + esc(q.reasonLabel) : '') + '</div></div>' +
-              '<div class="item-end">' + (due ? 'DUE NOW' : esc(fmtDay(q.due))) + '</div></div>' +
-              (due
-                ? '<div class="btnrow"><button class="btn small" data-action="resolve" data-key="' + esc(q.key) + '" data-result="solved">Solved it</button><button class="btn small" data-action="resolve" data-key="' + esc(q.key) + '" data-result="failed">Failed again</button><button class="btn small" data-action="resolve" data-key="' + esc(q.key) + '" data-result="dismiss">Drop it</button></div>'
-                : '') + '</div>'
-            );
-          })
-          .join('') +
-        '</div>';
-    }
-    return '<section class="card"><div class="panel-head"><div class="label">Re-solve queue</div><span class="ptag">' + s.queue.length + ' scheduled · ' + s.dueCount + ' due</span></div>' + body + '</section>';
-  }
-
-  function pageReview() {
-    return (
-      pgHead('03 — REVIEW', 'Practice', 'review', 'Tag every failure. Failed problems come back after 3, 10 and 30 days to be solved from scratch.') +
-      statusBar() + banners() +
-      '<div class="grid2">' + failuresPanel() + inboxPanel() + '</div>' + queuePanel()
-    );
-  }
-
-  // ======================= PAGE 4: CONTESTS =======================
   function nextContestCard() {
     var c = nextContest();
     var head = '<div class="label">Next contest</div>';
@@ -815,7 +560,7 @@
     var list = group.filter(p => filter31==='All' || solved(p)===(filter31==='Solved')).map(function(p){
       return '<a class="problem31" href="https://codeforces.com/problemset/problem/'+p[2]+'/'+p[3]+'" target="_blank" rel="noopener"><span class="mono">'+pad(p[1])+'</span><strong>'+esc(p[4])+'</strong><span class="mono">'+p[2]+p[3]+'</span><span class="plat '+(solved(p)?'custom':'')+'">'+(solved(p)?'✓ Solved':'Unsolved')+'</span>↗</a>';
     }).join('');
-    return '<div class="dashboard-head">'+pgHead('05 — Practice sheet','CP-31','Sheet','Sync Codeforces to update your solved problems.')+statusBar()+'</div>'+banners()+
+    return '<div class="dashboard-head">'+pgHead('02 — Problem sheet','CP-31','Sheet','Sync Codeforces to update your solved problems.')+statusBar()+'</div>'+banners()+
       '<section class="card sheet31"><div class="panel-head"><h2>'+total+' / '+rows.length+' solved</h2><a class="arrow" href="https://www.tle-eliminators.com/cp-sheet" target="_blank" rel="noopener">TLE Eliminators ↗</a></div><div class="levels31">'+bands+'</div></section>'+
       '<section class="card"><div class="panel-head"><h2>'+band31+' · '+count(group)+'/31 solved</h2><div class="seg">'+filters+'</div></div><div>'+(list||'<p class="empty">'+(filter31==='Solved'?'No synced solves at this rating yet.':'All 31 problems solved!')+'</p>')+'</div></section>';
   }
@@ -826,13 +571,10 @@
 
   // ======================= the whole page =======================
   function navHtml(page) {
-    var s = S.s;
-    var badge = s ? s.dueCount + s.inboxTotal : 0;
     return PAGES.map(function (p) {
       var on = p === page;
       return (
-        '<a href="#/' + p + '" class="navitem' + (on ? ' on' : '') + '"' + (on ? ' aria-current="page"' : '') + '>' + PAGE_TITLE[p] +
-        (p === 'review' && badge ? '<span class="nbadge" aria-label="' + badge + ' items need attention">' + badge + '</span>' : '') + '</a>'
+        '<a href="#/' + p + '" class="navitem' + (on ? ' on' : '') + '"' + (on ? ' aria-current="page"' : '') + '>' + PAGE_TITLE[p] + '</a>'
       );
     }).join('');
   }
@@ -846,7 +588,7 @@
       app.innerHTML = banners() || '<p class="muted">Loading…</p>';
       return;
     }
-    var html = page === "cp31" ? sheetPage() : page === 'practice' ? pagePractice() : page === 'review' ? pageReview() : page === 'contests' ? pageContests() : pageDashboard();
+    var html = page === "cp31" ? sheetPage() : page === 'topics' ? topicsPage() : page === 'contests' ? pageContests() : pageDashboard();
     app.innerHTML = html;
     tick();
     fx();
@@ -860,12 +602,6 @@
       var st = +cd.getAttribute('data-start');
       var en = +cd.getAttribute('data-end');
       cd.textContent = now >= en ? 'ENDED' : now >= st ? 'LIVE' : fmtClock(st - now);
-    }
-    var timer = document.getElementById('timer');
-    if (timer && timer.getAttribute('data-start')) {
-      var left = +timer.getAttribute('data-start') + SESSION_MIN * 60000 - now;
-      timer.textContent = left > 0 ? fmtClock(left) : 'TIME UP';
-      timer.style.color = left > 0 ? 'var(--cyan)' : 'var(--amber)';
     }
     var synced = document.getElementById('synced');
     if (synced && +synced.getAttribute('data-at')) synced.textContent = 'Synced ' + fmtAgo(+synced.getAttribute('data-at'));
@@ -903,18 +639,6 @@
         render();
       });
   }
-  function loadRec() {
-    return api('/api/recommend')
-      .then(function (j) {
-        if (j.items) j.items = j.items.filter(function (i) { return SKIP.indexOf('cf:' + i.label) < 0; });
-        S.rec = j;
-        render();
-      })
-      .catch(function (e) {
-        S.rec = { error: e.message, items: [] };
-        render();
-      });
-  }
   function doSync() {
     if (S.syncing) return Promise.resolve();
     S.syncing = true;
@@ -927,80 +651,8 @@
       .then(function () {
         S.syncing = false;
         return loadState();
-      })
-      .then(function () {
-        return loadRec();
       });
   }
-
-  // ---------- live watch: checks Codeforces while a CP Mode session is running ----------
-  function pollWatch() {
-    var sess = getSession();
-    if (!sess || S.watching || sess.key.indexOf('ac:') === 0) return Promise.resolve();
-    if (Date.now() - sess.start > 4 * 3600000) {
-      setSession(null);
-      render();
-      return Promise.resolve();
-    }
-    S.watching = true;
-    render();
-    return api('/api/watch', 'POST', {})
-      .then(function (j) {
-        S.watchErr = j.error || null;
-        if (!j.error && !j.busy) S.lastCheck = Date.now();
-        var cur = getSession();
-        var evs = (j.events || []).filter(function (ev) {
-          return cur && ev.at >= cur.start - 5000;
-        });
-        if (cur && evs.length) {
-          var all = (cur.events || []).concat(evs);
-          evs.forEach(function (ev) {
-            if (ev.verdict === 'OK') {
-              all.forEach(function (o) {
-                if (o.key === ev.key && o.verdict !== 'OK' && o.sub !== ev.sub) o.superseded = true;
-              });
-            }
-          });
-          if (evs.some(function (ev) { return ev.verdict === 'OK' && ev.key === cur.key; })) cur.done = true;
-          cur.events = all.slice(-30);
-          setSession(cur);
-        }
-        return j.events && j.events.length ? loadState() : null;
-      })
-      .catch(function (e) {
-        S.watchErr = e.message;
-      })
-      .then(function () {
-        S.watching = false;
-        render();
-      });
-  }
-
-  // ---------- clicks ----------
-  function tagThen(key, reason, sub) {
-    return api('/api/tag', 'POST', { key: key, reason: reason })
-      .then(function () {
-        if (sub) {
-          var cur = getSession();
-          if (cur && cur.events) {
-            cur.events.forEach(function (ev) {
-              if (String(ev.sub) === String(sub)) ev.tagged = reason;
-            });
-            setSession(cur);
-          }
-        }
-        return loadState();
-      })
-      .catch(function (e) {
-        S.fatal = 'Could not save: ' + e.message;
-        render();
-      });
-  }
-
-  document.addEventListener('input', function (ev) {
-    if (ev.target.id === 'goalTarget') S.gt = ev.target.value;
-    if (ev.target.id === 'goalDate') S.gd = ev.target.value;
-  });
 
   document.addEventListener('submit', function (ev) {
     if (ev.target.id !== 'registeredContestForm') return;
@@ -1032,7 +684,6 @@
     if (act === 'add-registered-contest') { S.showContestForm = true; return void render(); }
     if (act === 'close-contest-form') { S.showContestForm = false; return void render(); }
     if (act === 'remove-registered-contest') { var id = el.getAttribute('data-id'); S.registeredContests = S.registeredContests.filter(function (c) { return c.id !== id; }); saveRegisteredContests(); return void render(); }
-    if (act === 'check') return void pollWatch();
     if (act === 'mode') {
       S.mode = el.getAttribute('data-mode');
       return void render();
@@ -1042,69 +693,27 @@
       if (c) downloadIcs(c);
       return;
     }
-    if (act === 'enter') {
-      setSession({ key: key, start: Date.now(), events: [] });
-      S.watchErr = null;
-      S.lastCheck = null;
-      window.open(el.getAttribute('data-url'), '_blank', 'noopener');
-      return void render();
-    }
-    if (act === 'endsession' || act === 'nextprob') {
-      var cs = getSession();
-      if (cs) SKIP.push(cs.key);
-      setSession(null);
-      S.rec = null;
-      render();
-      return void loadRec();
-    }
-    if (act === 'newrec') {
-      if (S.rec && S.rec.items && S.rec.items.length) SKIP.push('cf:' + S.rec.items.shift().label);
-      if (!S.rec || !S.rec.items || !S.rec.items.length) { S.rec = null; render(); return void loadRec(); }
-      return void render();
-    }
-    if (act === 'fl-save') {
-      var nm = document.getElementById('flName');
-      return void api('/api/failure', 'POST', { name: nm.value, rating: document.getElementById('flRating').value, reason: document.getElementById('flReason').value })
-        .then(loadState)
-        .catch(function (e) { S.fatal = e.message; render(); });
-    }
-    if (act === 'tag') return void tagThen(key, el.getAttribute('data-reason'), null);
-    if (act === 'evtag') return void tagThen(key, el.getAttribute('data-reason'), el.getAttribute('data-sub'));
-    if (act === 'resolve') {
-      return void api('/api/resolve', 'POST', { key: key, result: el.getAttribute('data-result') })
-        .then(loadState)
-        .catch(function (e) {
-          S.fatal = 'Could not save: ' + e.message;
-          render();
-        });
-    }
-    if (act === 'goal-set') {
-      var t = document.getElementById('goalTarget');
-      var d = document.getElementById('goalDate');
-      return void api('/api/goal', 'POST', { target: t ? t.value : S.gt, deadline: d ? d.value : S.gd })
-        .then(function () {
-          S.fatal = null;
-          return loadState();
-        })
-        .catch(function (e) {
-          S.fatal = e.message;
-          render();
-        });
-    }
-    if (act === 'goal-clear') {
-      return void api('/api/goal', 'POST', { clear: true })
-        .then(function () {
-          S.fatal = null;
-          return loadState();
-        })
-        .catch(function (e) {
-          S.fatal = e.message;
-          render();
-        });
-    }
+    if (act === 'rating') {
+      localStorage.setItem('rating:'+el.dataset.topic,key);
+      expanded=false;
+      topicFilter='All';
+    } else if (act === 'topicFilter') {
+      topicFilter=key;
+    } else if (act === 'more') {
+      expanded=!expanded;
+    } else if (act === 'star') {
+      if (stars.has(key)) stars.delete(key); else stars.add(key);
+      localStorage.setItem('cp-stars',JSON.stringify([...stars]));
+    } else if (act === 'randomTopic' && candidates.length) {
+      const id=candidates[Math.floor(Math.random()*candidates.length)];
+      window.open(problemURL(id),'_blank','noopener');
+      return;
+    } else return;
+    render();
   });
 
   window.addEventListener('hashchange', function () {
+    expanded=false; topicFilter='All';
     render();
     window.scrollTo(0, 0);
   });
@@ -1113,11 +722,9 @@
   render();
   loadState().then(function () {
     loadContests();
-    loadRec();
     if (S.s && (!S.s.lastSync || Date.now() - S.s.lastSync > 3 * 3600000)) doSync();
   });
   setInterval(tick, 1000);
-  setInterval(pollWatch, 30000);
   setInterval(function () {
     loadContests();
   }, 15 * 60000);
