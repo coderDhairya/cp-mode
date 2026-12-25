@@ -284,3 +284,17 @@ body #sm.e{color:var(--coral)}body #sm.g{color:var(--lime)}
  .bnote:empty{display:none}
 }
 @media(prefers-reduced-motion:reduce){.btn,.chip,.rtile{transition:none}}
+
+.navitem:nth-child(5):before{content:'≡'}
+.card.sheet31{background:#c7bcff}
+.levels31{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px}
+.level31{background:var(--card);padding:12px;border:var(--edge);border-radius:10px;box-shadow:2px 3px var(--text);text-align:left;color:var(--text);font:700 17px var(--font)}
+.level31 small{font:12px var(--mono);float:right}
+.level31 progress{display:block;width:100%;height:9px;margin-top:10px;accent-color:var(--cyan)}
+.level31:hover,.problem31:hover{background:#eeeaff}
+.level31[aria-pressed=true]{background:#dbfa76;box-shadow:none;translate:2px 3px}
+.problem31{display:grid;grid-template-columns:32px 1fr 78px 95px 20px;align-items:center;gap:10px;padding:14px 5px;text-decoration:none;color:var(--text);border-top:1px solid var(--line)}
+.problem31 .mono{font-size:13px;color:var(--muted)}
+.problem31 .plat{text-align:center;letter-spacing:0}
+@media(max-width:1160px){.levels31{grid-template-columns:repeat(4,1fr)}}
+@media(max-width:660px){.levels31{grid-template-columns:repeat(2,1fr)}.problem31{grid-template-columns:22px 1fr 78px}.problem31 span:nth-child(3){display:none}.problem31{font-size:0}.problem31 strong{font-size:14px}.navitem:nth-child(5):before{display:none}}

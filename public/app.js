@@ -3,8 +3,8 @@
   'use strict';
 
   var PLAT = { cf: 'Codeforces', ac: 'AtCoder', cc: 'CodeChef', lc: 'LeetCode' };
-  var PAGES = ['dashboard', 'practice', 'review', 'contests'];
-  var PAGE_TITLE = { dashboard: 'Dashboard', practice: 'Practice', review: 'Review', contests: 'Contests' };
+  var PAGES = ['dashboard', 'practice', 'review', 'contests', 'cp31'];
+  var PAGE_TITLE = { dashboard: 'Dashboard', practice: 'Practice', review: 'Review', contests: 'Contests', cp31: 'CP-31' };
   var SESSION_KEY = 'cp_mode_session_v2';
   var SESSION_MIN = 45;
   var SKIP = []; // problems you finished or skipped this run, never shown again
@@ -799,6 +799,27 @@
     return '<section class="card"><div class="panel-head"><div class="label">All upcoming · Codeforces, AtCoder, CodeChef, LeetCode</div><button class="btn small" data-action="refresh-contests">Refresh</button></div>' + body + '</section>';
   }
 
+  var band31 = 800, filter31 = 'All';
+  function sheetPage() {
+    var done = new Set(S.s.acceptedCF || []);
+    var rows = window.cp31;
+    function solved(p) { return done.has('cf:' + p[2] + p[3]); }
+    function count(list) { return list.filter(solved).length; }
+    var total = count(rows);
+    var bands = Array.from(new Set(rows.map(p => p[0]))).map(function (r) {
+      var n = count(rows.filter(p => p[0] === r));
+      return '<button class="level31" data-action="band31" data-key="'+r+'" aria-pressed="'+(r===band31)+'">'+r+' <small>'+n+'/31</small><progress value="'+n+'" max="31"></progress></button>';
+    }).join('');
+    var group = rows.filter(p => p[0] === band31);
+    var filters = ['All','Unsolved','Solved'].map(f => '<button class="segb '+(filter31===f?'on':'')+'" data-action="filter31" data-key="'+f+'" aria-pressed="'+(filter31===f)+'">'+f+'</button>').join('');
+    var list = group.filter(p => filter31==='All' || solved(p)===(filter31==='Solved')).map(function(p){
+      return '<a class="problem31" href="https://codeforces.com/problemset/problem/'+p[2]+'/'+p[3]+'" target="_blank" rel="noopener"><span class="mono">'+pad(p[1])+'</span><strong>'+esc(p[4])+'</strong><span class="mono">'+p[2]+p[3]+'</span><span class="plat '+(solved(p)?'custom':'')+'">'+(solved(p)?'✓ Solved':'Unsolved')+'</span>↗</a>';
+    }).join('');
+    return '<div class="dashboard-head">'+pgHead('05 — Practice sheet','CP-31','Sheet','Sync Codeforces to update your solved problems.')+statusBar()+'</div>'+banners()+
+      '<section class="card sheet31"><div class="panel-head"><h2>'+total+' / '+rows.length+' solved</h2><a class="arrow" href="https://www.tle-eliminators.com/cp-sheet" target="_blank" rel="noopener">TLE Eliminators ↗</a></div><div class="levels31">'+bands+'</div></section>'+
+      '<section class="card"><div class="panel-head"><h2>'+band31+' · '+count(group)+'/31 solved</h2><div class="seg">'+filters+'</div></div><div>'+(list||'<p class="empty">'+(filter31==='Solved'?'No synced solves at this rating yet.':'All 31 problems solved!')+'</p>')+'</div></section>';
+  }
+
   function pageContests() {
     return '<div class="contest-page-head">' + pgHead('04 — CONTESTS', 'Upcoming', 'Contests', 'Codeforces, AtCoder, CodeChef and LeetCode in your local time.') + '<button class="btn primary contest-add" data-action="add-registered-contest">＋ Add contest</button></div>' + registeredContestsForm() + nextContestCard() + contestsPanel();
   }
@@ -825,7 +846,7 @@
       app.innerHTML = banners() || '<p class="muted">Loading…</p>';
       return;
     }
-    var html = page === 'practice' ? pagePractice() : page === 'review' ? pageReview() : page === 'contests' ? pageContests() : pageDashboard();
+    var html = page === "cp31" ? sheetPage() : page === 'practice' ? pagePractice() : page === 'review' ? pageReview() : page === 'contests' ? pageContests() : pageDashboard();
     app.innerHTML = html;
     tick();
     fx();
@@ -1004,6 +1025,8 @@
     var act = el.getAttribute('data-action');
     var key = el.getAttribute('data-key');
 
+    if (act === 'band31') { band31 = Number(key); filter31 = 'All'; return void render(); }
+    if (act === 'filter31') { filter31 = key; return void render(); }
     if (act === 'sync') return void doSync();
     if (act === 'refresh-contests') return void loadContests(true);
     if (act === 'add-registered-contest') { S.showContestForm = true; return void render(); }
